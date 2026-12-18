@@ -94,6 +94,7 @@ build/Test.app/Contents/MacOS/Sumlet --bench
 build/Test.app/Contents/MacOS/Sumlet --soak
 build/Test.app/Contents/MacOS/Sumlet --stress
 build/Test.app/Contents/MacOS/Sumlet --network
+build/Test.app/Contents/MacOS/Sumlet --memory --long --network --live-updates
 leaks -quiet -atExit -- build/Test.app/Contents/MacOS/Sumlet --baseline
 leaks -quiet -atExit -- build/Test.app/Contents/MacOS/Sumlet --soak
 leaks -quiet -atExit -- build/Test.app/Contents/MacOS/Sumlet --stress
@@ -102,3 +103,5 @@ leaks -quiet -atExit -- build/bridge
 ```
 
 `--bench` times editing and drawing. `--soak` verifies deferred saving after 1,000 edits. `--stress` exercises notebook and panel lifecycles. `--network` requests both public exchange rate feeds. The standalone bridge test runs 100,000 evaluations without AppKit. Compare AppKit leak stacks with the menu-only baseline.
+
+The memory test measures the entire process at launch and after opening, editing, hiding and reopening a 716 × 502 point notebook. It checks selection, undo, window size and scroll position. Use `--long` to scroll through a longer notebook or `--no-resize` to isolate editing. The optional `--live-updates` flag enables the signed GitHub release check in the test app. Compare runs at the same display scale and with the same network settings.

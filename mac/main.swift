@@ -55,9 +55,12 @@ final class Surface: NSView {
             super.mouseDown(with: event)
         }
     }
-    override func draw(_ dirtyRect: NSRect) {
-        paper.setFill()
-        dirtyRect.fill()
+    // A solid layer color needs no full-window bitmap on Retina displays.
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = paper.cgColor }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
 
@@ -90,6 +93,8 @@ private final class NotebookEdge: NSView {
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate, NSTextFieldDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var detachedContent: NSView?
+    private var detachTimer: Timer?
     private var panel: Panel?
     private var editor: Notebook!
     private var pin: NSButton!
@@ -162,6 +167,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
         let firstOpen = panel == nil
         if firstOpen { build() }
         guard let panel, let anchor = item.button?.window else { return }
+        detachTimer?.invalidate()
+        detachTimer = nil
+        if let detachedContent {
+            panel.contentView = detachedContent
+            self.detachedContent = nil
+        }
         let screen = anchor.screen ?? NSScreen.main!
         let bounds = screen.visibleFrame.insetBy(dx: 7, dy: 5)
         if !positioned || !NSScreen.screens.contains(where: { $0.visibleFrame.contains(panel.frame) }) {
@@ -195,6 +206,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         save()
         updater.onHide()
+        // A hidden window can retain several Retina drawing buffers. Keep the
+        // text view and its undo history, but detach it after quick toggles.
+        guard detachTimer == nil, detachedContent == nil, panel != nil else { return }
+        detachTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.detachTimer = nil
+            guard let panel = self.panel, !panel.isVisible, panel.attachedSheet == nil else { return }
+            self.detachedContent = panel.contentView
+            panel.contentView = nil
+        }
     }
     func applicationDidResignActive(_ notification: Notification) {
         if !pinned && !showingMenu && panel?.attachedSheet == nil && panel?.isVisible == true { hide() }
@@ -218,6 +239,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
         window.minSize = Panel.minimum
         window.isMovable = true
         window.title = "Sumlet"
+        // The notebook palette is sRGB. Avoid half-float backing stores on wide-gamut screens.
+        window.colorSpace = .sRGB
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
@@ -518,10 +541,17 @@ extension App {
         if !CommandLine.arguments.contains("--restore") {
             qa.removePersistentDomain(forName: "local.sumlet.qa")
         }
+        if CommandLine.arguments.contains("--memory") {
+            qa.set(NSStringFromSize(NSSize(width: 716, height: 502)), forKey: "panelSize.v1")
+        }
         qa.set(sample, forKey: "notebook.v1")
         pinned = true
         show()
         if CommandLine.arguments.contains("--network") { rates.update(force: true) }
+        if CommandLine.arguments.contains("--memory") {
+            DispatchQueue.main.asyncAfter(deadline: .now()+3) { self.memoryTest(0) }
+            return
+        }
         if CommandLine.arguments.contains("--manual") { return }
         for (_, group) in examples {
             for line in group {
@@ -833,6 +863,60 @@ extension App {
             }
         }
     }
+
+    // Exercise real display cycles, letting the event and rendering queues drain.
+    private func memoryTest(_ step: Int, scrollY: CGFloat = 0) {
+        if step == 0 && rates.busy {
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.5) { self.memoryTest(0) }
+            return
+        }
+        defer { fflush(stdout) }
+        let size = NSSize(width: 716, height: 502)
+        let selection = NSRange(location: 4, length: 3)
+        let long = CommandLine.arguments.contains("--long")
+        var y = scrollY
+        switch step {
+        case 0:
+            print("Panel", panel!.frame.size, "scale", panel!.backingScaleFactor, "rates offline", rates.offline)
+            print("Verified update build", UserDefaults.standard.integer(forKey: "updates.highest"))
+            report("Open")
+            for _ in 0..<(long ? 24 : 4) {
+                editor.insertText("Кофе 120 + 20 EUR\n", replacementRange: editor.selectedRange())
+            }
+            if !CommandLine.arguments.contains("--no-resize") {
+                panel!.setContentSize(NSSize(width: 624, height: 380))
+                panel!.displayIfNeeded()
+                panel!.setContentSize(size)
+            }
+            editor.setSelectedRange(selection)
+            if long { editor.scrollToEndOfDocument(nil) }
+        case 1:
+            report("Edited")
+            y = scroll.contentView.bounds.minY
+            if long { precondition(y > 0) }
+            hide()
+        case 2:
+            report("Hidden")
+            show()
+            precondition(panel!.contentView?.window === panel && editor.window === panel)
+            precondition(editor.string.contains("Кофе") && editor.selectedRange() == selection)
+            precondition(editor.undoManager?.canUndo == true && panel!.frame.size == size)
+        case 3:
+            report("Reopened")
+            precondition(scroll.contentView.bounds.minY == y)
+            editor.undoManager?.undo()
+            precondition(editor.string == sample)
+            hide()
+        default:
+            report("Hidden again")
+            print("Scroll, selection, text, undo and size preservation passed")
+            NSApp.terminate(nil)
+            return
+        }
+        let offset = y
+        DispatchQueue.main.asyncAfter(deadline: .now()+2) { self.memoryTest(step+1, scrollY: offset) }
+    }
+
     private func report(_ label: String) {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info)/MemoryLayout<integer_t>.size)

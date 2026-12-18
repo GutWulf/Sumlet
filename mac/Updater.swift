@@ -20,7 +20,9 @@ final class Updater: NSObject {
     private var key: String { current["SumletUpdateKey"] as! String }
 
     func onOpen() {
-        #if !QA
+        #if QA
+        guard CommandLine.arguments.contains("--live-updates") else { return }
+        #endif
         guard automatic else { return }
         let elapsed = Date().timeIntervalSince1970 - prefs.double(forKey: "updates.last")
         if elapsed < 0 || elapsed >= 86400 { check() }
@@ -29,7 +31,6 @@ final class Updater: NSObject {
             available = release
             changed?()
         }
-        #endif
     }
 
     func onHide() {
