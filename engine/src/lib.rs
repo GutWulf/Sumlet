@@ -1,5 +1,6 @@
 mod calendar;
 mod lex;
+mod russian;
 mod value;
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
@@ -60,11 +61,26 @@ impl<'s, 'a> Parser<'s, 'a> {
                 Ok(x.with(if t == "-" { -x.n } else { x.n }))
             }
             "(" => {
-                let x = self.expr(0, depth + 1)?;
-                if !self.eat(")") {
-                    return Err("Missing )");
+                // Give each group the full grammar, bounded by its own closing
+                // parenthesis. A rate inside a group cannot claim the outer line.
+                let start = self.i;
+                let mut nesting = 0;
+                loop {
+                    match self.take() {
+                        "" => return Err("Missing )"),
+                        "(" => nesting += 1,
+                        ")" if nesting == 0 => break,
+                        ")" => nesting -= 1,
+                        _ => {}
+                    }
                 }
-                Ok(x)
+                Parser {
+                    words: &self.words[start..self.i - 1],
+                    i: 0,
+                    sheet: self.sheet,
+                }
+                .parse(depth + 1)
+                .map(|(value, _)| value)
             }
             "ans" | "prev" | "previous" => self.sheet.last.ok_or("No previous result"),
             "sum" | "total" | "average" | "avg" => {
@@ -297,20 +313,37 @@ impl<'s, 'a> Parser<'s, 'a> {
         Ok(x)
     }
 
-    fn finance(&mut self, mode: &str) -> Result<(Value<'a>, &'static str)> {
+    fn at_level(&self, matches: impl Fn(&str, &str) -> bool) -> bool {
+        let mut nesting = 0;
+        for (i, word) in self.words.iter().enumerate().skip(self.i) {
+            match word.as_str() {
+                "(" => nesting += 1,
+                ")" => nesting -= 1,
+                w if nesting == 0
+                    && matches(w, self.words.get(i + 1).map_or("", String::as_str)) =>
+                {
+                    return true
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn finance(&mut self, mode: &str, depth: usize) -> Result<(Value<'a>, &'static str)> {
         if !self.eat("on") {
             self.eat("of");
         }
         // Stop before a bare rate in "10 000 eur 5% for 3 years".
-        let has_at = self.words.iter().any(|w| matches!(w.as_str(), "at" | "@"));
-        let p = self.expr(if has_at { 0 } else { 11 }, 0)?;
+        let has_at = self.at_level(|word, _| matches!(word, "at" | "@"));
+        let p = self.expr(if has_at { 0 } else { 11 }, depth)?;
         if !matches!(p.kind, Money | Scalar) || p.n < 0. {
             return Err("Check principal");
         }
         if has_at && !self.eat("at") && !self.eat("@") {
             return Err("Add at 5%");
         }
-        let apr = self.expr(21, 0)?;
+        let apr = self.expr(21, depth)?;
         if apr.kind != Percent || apr.n < 0. {
             return Err("Check annual rate");
         }
@@ -318,7 +351,7 @@ impl<'s, 'a> Parser<'s, 'a> {
         if !self.eat("for") && !self.eat("over") {
             return Err("Add for 10 years");
         }
-        let term = self.expr(0, 0)?;
+        let term = self.expr(0, depth)?;
         if term.kind != Months || term.n <= 0. {
             return Err("Use months or years");
         }
@@ -355,25 +388,27 @@ impl<'s, 'a> Parser<'s, 'a> {
             suffix,
         ))
     }
-    fn parse(&mut self) -> Result<(Value<'a>, &'static str)> {
+    fn parse(&mut self, depth: usize) -> Result<(Value<'a>, &'static str)> {
+        if depth > 64 {
+            return Err("Too deeply nested");
+        }
         let (x, suffix) = match self.peek() {
-            "credit" | "loan" | "mortgage" | "payment" | "savings" | "compound" | "interest"
-            | "cost"
+            "annual" | "credit" | "loan" | "mortgage" | "payment" | "savings" | "compound"
+            | "interest" | "cost"
                 if !self.sheet.vars.contains_key(self.peek()) =>
             {
                 let mode = self.take();
-                self.finance(mode)?
+                self.finance(mode, depth)?
             }
-            _ if self.words.windows(2).any(|pair| {
-                matches!(pair[0].as_str(), "%" | "apr")
-                    && matches!(pair[1].as_str(), "for" | "over")
+            _ if self.at_level(|word, next| {
+                matches!(word, "%" | "apr") && matches!(next, "for" | "over")
             }) =>
             {
-                self.finance("annual")?
+                self.finance("annual", depth)?
             }
             "in" => {
                 self.take();
-                let span = self.expr(0, 0)?;
+                let span = self.expr(0, depth)?;
                 (Value::new(self.sheet.today, Date).op("+", span)?, "")
             }
             "days"
@@ -384,7 +419,7 @@ impl<'s, 'a> Parser<'s, 'a> {
             {
                 self.take();
                 let since = self.take() == "since";
-                let end = self.expr(0, 0)?;
+                let end = self.expr(0, depth)?;
                 let start = Value::new(self.sheet.today, Date);
                 (
                     if since {
@@ -397,21 +432,21 @@ impl<'s, 'a> Parser<'s, 'a> {
             }
             _ => {
                 let range = self.eat("from");
-                let mut x = self.expr(0, 0)?;
+                let mut x = self.expr(0, depth)?;
                 if range && !matches!(self.peek(), "until" | "till" | "to") {
                     return Err("Add end time");
                 }
                 if self.eat("ago") {
                     x = Value::new(self.sheet.today, Date).op("-", x)?;
                 } else if self.eat("from") {
-                    let from = self.expr(0, 0)?;
+                    let from = self.expr(0, depth)?;
                     x = from.op("+", x)?;
                 } else if matches!(self.peek(), "until" | "till" | "to") {
                     self.take();
                     if !matches!(x.kind, Date | Time) {
                         return Err("Check interval");
                     }
-                    x = self.expr(0, 0)?.op("-", x)?;
+                    x = self.expr(0, depth)?.op("-", x)?;
                     if x.kind == Duration && x.n < 0. && x.label == "h" {
                         x.n += 24.;
                     }
@@ -419,7 +454,7 @@ impl<'s, 'a> Parser<'s, 'a> {
                     if !self.eat("what") || !self.eat("%") || !self.eat("of") {
                         return Err("Use is what % of");
                     }
-                    let base = self.expr(0, 0)?;
+                    let base = self.expr(0, depth)?;
                     let ratio = x.op("/", base)?;
                     if ratio.kind != Scalar {
                         return Err("Check units");
@@ -445,7 +480,7 @@ impl<'a> Sheet<'a> {
                 i: 0,
                 sheet: self,
             }
-            .parse()
+            .parse(0)
         };
         let err = match parse(words) {
             Ok(answer) => return Ok(Some(answer)),
@@ -488,7 +523,7 @@ impl<'a> Sheet<'a> {
                 return true;
             }
             match t {
-                "credit" | "loan" | "mortgage" | "payment" | "savings" | "compound"
+                "annual" | "credit" | "loan" | "mortgage" | "payment" | "savings" | "compound"
                 | "interest" | "cost" | "at" | "apr" | "for" | "monthly" | "total" => {
                     term && percent
                 }
@@ -561,11 +596,17 @@ impl<'a> Sheet<'a> {
             return Ok(String::new());
         }
         let mut words = lex::tokens(body)?;
+        let ru = !body.is_ascii() && russian::normalize(&mut words, &self.vars);
         let Some((x, suffix)) = self.expression(&mut words)? else {
             // Notes do not replace the previous answer or change a running total.
             return Ok(String::new());
         };
-        let display = x.display()? + suffix;
+        let display = x.display(ru)?
+            + if ru && suffix == " / mo" {
+                " / мес"
+            } else {
+                suffix
+            };
         if let Some(name) = name {
             self.vars.insert(name, x);
         }
@@ -785,6 +826,116 @@ mod tests {
         assert!(run("Groceries 10 / 0 apples").contains("Divide by zero"));
         assert!(run("Rent 20 coffee 30").starts_with('!'));
     }
+    fn ru(s: &str) -> String {
+        evaluate(s, "USD=1.25 RUB=100 GBP=0.8", "2024-01-31", 53100)
+    }
+
+    #[test]
+    fn nested_finance() {
+        for amount in [
+            "1500000 RUB at 12% for 1 year",
+            "1 500 000 руб под 12% на 1 год",
+            "вклад 1,5 млн рублей под 12% годовых на 1 год",
+        ] {
+            assert_eq!(
+                ru(&format!("({amount}) - 1 500 000 - 13%\n({amount})")),
+                "156 600,00 ₽\n1 680 000,00 ₽"
+            );
+        }
+        assert_eq!(
+            ru("((100 руб 10% на 1 год) + (100 RUB at 20% for 1 year)) * 2"),
+            "460,00 ₽"
+        );
+        assert_eq!(
+            ru("(кредит 1200 руб под 0% на 1 год ежемесячно) + 10"),
+            "110,00 ₽"
+        );
+        assert_eq!(ru("(100 евро под 10% на 1 год) в рубли"), "11 000,00 ₽");
+        assert!(ru("(100 руб под 5% на 1 год").starts_with('!'));
+        assert!(ru(&format!("{}1{}", "(".repeat(80), ")".repeat(80))).starts_with('!'));
+    }
+
+    #[test]
+    fn russian_banking() {
+        assert_eq!(ru("Сбережения 10 000 eur 5% for 3 years"), "11 576,25 €");
+        assert_eq!(
+            ru("кредит 50 000 евро на 5 лет под 2,5% годовых ежемесячно"),
+            "887,37 € / мес"
+        );
+        assert_eq!(ru("вклад 100 руб. под 10% на год"), "110,00 ₽");
+        assert_eq!(ru("вклад 100 руб. под 10% на 2 года"), "121,00 ₽");
+        assert_eq!(ru("сколько процентов 45 от 180"), "25 %");
+        assert_eq!(ru("12 месяцев в годы"), "1 год");
+        for name in ["кредит", "ипотека", "испотека", "заём", "платеж"]
+        {
+            let loan = format!("{name} 50 000 евро под 2,5% на 5 лет");
+            for suffix in ["ежемесячно", "в месяц"] {
+                assert_eq!(ru(&format!("{loan} {suffix}")), "887,37 € / мес");
+            }
+            assert_eq!(ru(&loan), "53 242,08 €");
+            assert_eq!(ru(&format!("{loan} итого")), ru(&loan));
+        }
+        assert_eq!(ru("Вклад 10 000 евро 5% на 3 года"), "11 576,25 €");
+        assert_eq!(
+            ru("вклад 10 000 евро под 5% на 3 года с ежемесячной капитализацией"),
+            "11 614,72 €"
+        );
+        assert_eq!(
+            ru("проценты на 10 тыс. руб. под 5% на 2 года"),
+            "1 000,00 ₽"
+        );
+        assert_eq!(
+            ru("переплата 1000 долларов под 6% на 12 месяцев"),
+            "32,80 $"
+        );
+        assert_eq!(ru("вклад = 100 руб\nвклад + 5%"), "100,00 ₽\n105,00 ₽");
+    }
+
+    #[test]
+    fn russian_math() {
+        for (input, expected) in [
+            ("500 юсд - 20% в руб", "32 000,00 ₽"),
+            ("доллар в рублях", "80,00 ₽"),
+            ("50 долларов США в евро", "40,00 €"),
+            ("10 € плюс 100 руб.", "11,00 €"),
+            ("20 процентов от 150", "30"),
+            ("45 это сколько процентов от 180?", "25 %"),
+            ("200 руб со скидкой 15%", "170,00 ₽"),
+            ("скидка 20% от 100 евро", "80,00 €"),
+            ("100 руб + 20% НДС", "120,00 ₽"),
+            ("корень из 81 плюс 3 в степени 2", "18"),
+            ("10 умножить на 3 разделить на 2", "15"),
+            ("синус(пи / 2)", "1"),
+            (
+                "цена = 100\nцена минус 10%\nсумма\nсреднее\nответ + 1",
+                "100\n90\n190\n95\n96",
+            ),
+        ] {
+            assert_eq!(ru(input), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn russian_units_and_dates() {
+        for (input, expected) in [
+            ("сегодня + 1 месяц", "29 фев 2024"),
+            ("31 января 2024 + 1 год", "31 янв 2025"),
+            ("сколько дней до 29 февраля 2024", "29 дн"),
+            ("через 2 недели", "14 фев 2024"),
+            ("вчера + 2 дня", "1 фев 2024"),
+            ("сейчас + 45 мин", "15:30"),
+            ("с 22:00 до 1:30", "3,5 ч"),
+            ("2 часа 45 минут в минутах", "165 мин"),
+            ("1 ГиБ в МиБ", "1 024 МиБ"),
+            ("5 км в метры", "5 000 м"),
+            ("10 кг в граммы", "10 000 г"),
+            ("1 л в мл", "1 000 мл"),
+            ("32 °F в °C", "0 °C"),
+        ] {
+            assert_eq!(ru(input), expected, "{input}");
+        }
+    }
+
     #[test]
     fn errors() {
         for s in [

@@ -35,7 +35,7 @@ Use **… → Updates** or right-click the menu bar symbol to check manually, tu
 
 ## Expressions
 
-Write a heading or a note on its own line to leave the result column empty. Include labels in a calculation in any language. Sumlet recognizes numbers, variables, currencies, units and supported English phrases. It skips unrecognized words. Keep operators between amounts. For example, `Кредиты 300 000 + 500 000 RUB` gives `800 000,00 ₽`.
+Write a heading or a note on its own line to leave the result column empty. Include labels in a calculation in any language. Sumlet recognizes numbers, variables, currencies, units and supported English and Russian phrases. It skips unrecognized words. Keep operators between amounts. For example, `Кредиты 300 000 + 500 000 RUB` gives `800 000,00 ₽`.
 
 ![Annotated calculations](previews/Notes.png)
 
@@ -61,6 +61,28 @@ Write a heading or a note on its own line to leave the result column empty. Incl
 | `savings €10k at 4% for 2 years` | Final balance with monthly compounding |
 
 Use letters and underscores for variable names. Prefix a line with `#` for a comment. A label such as `Coffee: €4` counts toward the next `sum` or `average`. Put a blank line before a new group. Use compatible values within each group. Trigonometric functions take radians. Both `1,234.56` and `1.234,56` work. A single comma followed by three digits usually groups thousands.
+
+## Формулы на русском
+
+В меню **… → Examples → По-русски** можно выбрать готовый пример. Русские и английские команды можно использовать в одной строке.
+
+| Пример | Что получится |
+| --- | --- |
+| `(1 500 000 руб под 12% на год) - 1 500 000 - 13%` | 156 600,00 ₽ после вычета 13% из дохода |
+| `вклад 10 000 евро под 5% на 3 года` | 11 576,25 € с ежегодной капитализацией |
+| `вклад 10 000 евро под 5% на 3 года с ежемесячной капитализацией` | 11 614,72 € |
+| `кредит 50 000 евро под 2,5% на 5 лет ежемесячно` | 887,37 € / мес |
+| `ипотека 3 млн рублей на 15 лет под 8% годовых` | Сумма всех платежей. Для одного платежа добавьте `в месяц` |
+| `переплата 1000 долларов под 6% на 12 месяцев` | 32,80 $ |
+| `500 юсд - 20% в рубли` | Перевод в рубли после вычета 20% |
+| `45 это сколько процентов от 180` | 25 % |
+| `200 руб со скидкой 15%` | 170,00 ₽ |
+| `корень из 81 плюс 3 в степени 2` | 18 |
+| `сегодня + 2 недели`, `дней до 1 января 2030` | Дата или количество дней |
+| `с 22:00 до 01:30`, `2 часа 45 минут в минутах` | 3,5 ч и 165 мин |
+| `5 км в метры`, `1 ГиБ в МиБ` | 5 000 м и 1 024 МиБ |
+
+Можно задать переменную, например `цена = 1200 руб`, и на следующей строке написать `цена минус 10%`. Команда `ответ` использует предыдущий результат. Команды `сумма` и `среднее` работают с группой строк до пустой строки.
 
 ## Rates and accuracy
 

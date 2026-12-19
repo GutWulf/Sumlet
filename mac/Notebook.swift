@@ -20,7 +20,7 @@ final class Notebook: NSTextView, NSTextStorageDelegate {
     private var copied: Int?
     private var cancelCopy: DispatchWorkItem?
     private static let face = NSFont.monospacedDigitSystemFont(ofSize: 16, weight: .regular)
-    private static let highlights = try! NSRegularExpression(pattern: #"(#|//).*|[+×÷*/%=−^–-]|\b(to|in|of|off|at|for|from|until|over|is|what|plus|minus|and|times|ago)\b|\b[A-Z]{3}\b"#)
+    private static let highlights = try! NSRegularExpression(pattern: #"(#|//).*|[+×÷*/%=−^–-]|\b(to|in|of|off|at|for|from|until|over|is|what|plus|minus|and|times|ago)\b|\b(?i:под|на|годовых|в|до|от|через|кредит|ипотека|испотека|вклад|ежемесячно|итого|плюс|минус|руб(?:ль|ля|лей|ли|лях)?|евро|доллар(?:а|ов|ы|ах)?|юсд)\b|\b[A-Z]{3}\b"#)
     var close: (() -> Void)?
 
     func configure() {

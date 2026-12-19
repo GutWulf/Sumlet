@@ -81,10 +81,17 @@ pub fn shift(n: f64, months: f64) -> Result<f64> {
     let (y, m) = (index.div_euclid(12), index.rem_euclid(12) + 1);
     day(y, m, d.min(length(y, m))).map(|v| v + n.fract())
 }
-pub fn show(n: f64) -> Result<String> {
+pub fn show(n: f64, ru: bool) -> Result<String> {
     let n = (n * 86400.).round() / 86400.;
     let (y, m, d) = parts(n)?;
-    let mut s = format!("{} {}, {}", NAMES[(m - 1) as usize], d, y);
+    let mut s = if ru {
+        let months = [
+            "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
+        ];
+        format!("{} {} {}", d, months[(m - 1) as usize], y)
+    } else {
+        format!("{} {}, {}", NAMES[(m - 1) as usize], d, y)
+    };
     if n.fract() != 0. {
         s.push_str(&format!(" {}", clock(n.fract() * 86400.)));
     }

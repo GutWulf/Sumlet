@@ -118,10 +118,10 @@ impl<'a> Value<'a> {
         };
         result.check()
     }
-    pub fn display(self) -> Result<String> {
+    pub fn display(self, ru: bool) -> Result<String> {
         self.check()?;
         Ok(match self.kind {
-            Date => calendar::show(self.n)?,
+            Date => calendar::show(self.n, ru)?,
             Time => calendar::clock(self.n),
             Percent => format!("{}\u{a0}%", pretty(self.n, None)),
             Money => {
@@ -141,7 +141,15 @@ impl<'a> Value<'a> {
                 format!("{n}\u{a0}{symbol}")
             }
             Scalar => pretty(self.n, None),
-            _ => format!("{} {}", pretty(self.n, None), self.label),
+            _ => format!(
+                "{} {}",
+                pretty(self.n, None),
+                if ru {
+                    crate::russian::label(self.label, self.n)
+                } else {
+                    self.label
+                }
+            ),
         })
     }
 }

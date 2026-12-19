@@ -11,6 +11,7 @@ mortgage $300k at 6% for 30 years
 
 """
 let examples = [
+    ("По-русски", ["(1 500 000 руб под 12% на 1 год) - 1 500 000 - 13%", "вклад 10 000 евро под 5% на 3 года", "кредит 50 000 евро под 2,5% на 5 лет ежемесячно", "ипотека 3 млн рублей под 8% на 15 лет итого", "500 юсд - 20% в рубли", "20 процентов от 150", "сегодня + 2 недели", "2 часа 45 минут в минутах", "5 миль в км", "цена = 1000 руб\nцена со скидкой 15%"]),
     ("Math", ["(48 + 12) × 3", "sqrt(144) + 2^3", "25% of 360", "€85 - 15%", "45 is what % of 180"]),
     ("Notebook", ["budget = €1500\nbudget - 25%", "Coffee: €4\nLunch: €15\nsum", "10\n20\n30\naverage", "125 + 20%\nans / 3"]),
     ("Currencies", ["500 USD - 20% in rub", "$250 in EUR", "100 GBP to JPY", "€50 + $35", "20% off £80 in USD"]),
@@ -598,6 +599,11 @@ extension App {
         }
         checkInteractions()
         checkEdits()
+        editor.string = "(1500000 RUB at 12% for 1 year) - 1 500 000 - 13%\n(1500000 RUB at 12% for 1 year)\n(1 500 000 руб под 12% на год) - 1 500 000 - 13%"
+        editor.update(rates.quote, recolor: true)
+        clickResult(0, "156 600,00 ₽")
+        clickResult(1, "1 680 000,00 ₽")
+        clickResult(2, "156 600,00 ₽")
         let car = "car credit 50 000 EUR at 2,5% for 5 years"
         editor.string = [car+" monthly", car+" total", car].joined(separator: "\n")
         editor.update(rates.quote, recolor: true)
