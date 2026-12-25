@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/env.sh
+./tools/check-previews.sh
 mkdir -p build/release
 out="$PWD/build/release"
 work=$(mktemp -d "$out/package.XXXXXXXX")
@@ -10,7 +11,8 @@ app="$work/Sumlet.app"
 SUMLET_APP="$app" ./build.sh
 codesign --verify --deep --strict "$app"
 test "$(lipo -archs "$app/Contents/MacOS/Sumlet")" = arm64
-ditto -c -k --norsrc --keepParent "$app" "$work/Sumlet-arm64.zip"
+# Exclude Unix ownership fields, local time offsets and Finder metadata.
+(cd "$work" && TZ=UTC /usr/bin/zip -X -q -r Sumlet-arm64.zip Sumlet.app)
 swiftc tools/SignRelease.swift -o build/sign-release
 build/sign-release "$app/Contents/Info.plist" "$work/Sumlet-arm64.zip" "$work/Sumlet.update"
 swiftc -O mac/Update.swift tools/UpdateTests.swift -o build/update-tests

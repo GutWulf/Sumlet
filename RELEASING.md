@@ -2,6 +2,8 @@
 
 Run the following on the trusted release Mac. The local release tool signs update metadata. No private signing credentials are uploaded to GitHub.
 
+Before staging screenshots, run `swift tools/PreviewMetadata.swift --clean previews/*.png`. Review the images for personal content. The filter keeps the original pixel data and removes metadata such as embedded display profiles. Run `./tools/check-previews.sh` after staging. The release script runs the same check. To check automatically before commits, install `tools/check-previews.sh` as a local pre-commit hook or invoke it from an existing hook.
+
 1. Increase both CFBundleVersion and the three-part CFBundleShortVersionString in `mac/Info.plist`. Never reuse a build or version.
 2. Run the tests in [README](README.md#development). Review the source and verify the working tree is clean. Commit and push the changes after testing.
 3. Run `./tools/release.sh`. This builds a fresh arm64 bundle, packages it, signs a manifest, and tests validation, rejection, atomic replacement and rollback in a scratch directory. The script prints the package path and ZIP digest. Run `build/update-tests <package-directory> --launch` to test a real temporary launch.
